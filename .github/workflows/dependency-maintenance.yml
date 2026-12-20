@@ -1,0 +1,34 @@
+name: Dependency maintenance
+on:
+  push:
+    branches: [maintenance/npm-audit-20261220]
+    paths: ['.github/workflows/dependency-maintenance.yml']
+permissions:
+  contents: write
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check locked packages and apply compatible security fixes
+        shell: bash
+        run: |
+          set -eu
+          npm --version
+          report() {
+            npm audit --ignore-scripts --json > "$RUNNER_TEMP/report.json" || :
+            node -e "let a=require(process.env.RUNNER_TEMP+'/report.json'); if(!a.metadata) throw Error('audit failed'); console.log('COUNTS',JSON.stringify(a.metadata.vulnerabilities)); console.log('PACKAGES',Object.keys(a.vulnerabilities).sort().join(' '))"
+          }
+          report
+          npm audit fix --package-lock-only --ignore-scripts --no-fund --json > "$RUNNER_TEMP/fix.json" || :
+          git diff --exit-code -- package.json
+          report
+          npm ci --ignore-scripts --no-fund --no-audit --dry-run > /dev/null
+          git add -- package-lock.json
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'fix(deps): apply compatible npm security updates'
+            git push origin HEAD:refs/heads/maintenance/npm-audit-20261220
+          fi
